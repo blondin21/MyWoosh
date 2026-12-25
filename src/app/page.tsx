@@ -60,6 +60,7 @@ export default function Home() {
   const [busy,setBusy] = useState(false);
   const [activities,setActivities] = useState<any>(null);
   const [profile,setProfile] = useState<any>(null);
+  const [gameData,setGameData] = useState<any>(null);
   const [username,setUsername] = useState("Athlète");
   const [rawOpen,setRawOpen] = useState(false);
 
@@ -70,7 +71,7 @@ export default function Home() {
       if (a.status===401 || p.status===401) { setConnected(false); return; }
       const aj = await a.json(); const pj = await p.json();
       if (!a.ok) throw new Error(aj.error || "Erreur activités");
-      setActivities(aj.data); setProfile(pj.profile || null); setUsername(pj.username || "Athlète"); if(pj.error) setError("Profil : "+pj.error); setConnected(true);
+      setActivities(aj.data); setGameData(pj); setProfile(pj.profile || null); setUsername(pj.username || "Athlète"); if(pj.error) setError("Profil : "+pj.error); setConnected(true);
     } catch(e) { setError(e instanceof Error ? e.message : "Erreur de chargement."); }
     finally { setBusy(false); }
   }
@@ -84,7 +85,7 @@ export default function Home() {
     } catch(e) { setError(e instanceof Error?e.message:"Connexion impossible."); }
     finally { setBusy(false); }
   }
-  async function logout() { await fetch("/api/auth/logout",{method:"POST"}); setConnected(false);setActivities(null);setProfile(null); }
+  async function logout() { await fetch("/api/auth/logout",{method:"POST"}); setConnected(false);setActivities(null);setProfile(null);setGameData(null); }
   const rows = useMemo(()=>extractRows(activities),[activities]);
   const totalKm = rows.reduce((s,a)=>s+distanceOf(a),0);
   const totalSeconds = rows.reduce((s,a)=>s+durationOf(a),0);
@@ -130,10 +131,31 @@ export default function Home() {
           <div className="row"><span>Puissance record · 5 min</span><strong>{profile.bestPower5m != null ? profile.bestPower5m+" W" : "—"}</strong></div>
           <div className="row"><span>Puissance record · 20 min</span><strong>{profile.bestPower20m != null ? profile.bestPower20m+" W" : "—"}</strong></div>
           <div className="row"><span><Mountain size={15} style={{verticalAlign:"middle",marginRight:7}}/>Dénivelé total</span><strong>{profile.totalElevation ?? "—"}</strong></div>
-          <div className="row"><span><Bike size={15} style={{verticalAlign:"middle",marginRight:7}}/>Cadre · ID</span><strong>{profile.equipment?.bike ?? "—"}</strong></div>
-          <div className="row"><span>Casque · ID</span><strong>{profile.equipment?.helmet ?? "—"}</strong></div>
-          <div className="row"><span>Maillot · ID</span><strong>{profile.equipment?.jersey ?? "—"}</strong></div>
+          <div className="row"><span><Bike size={15} style={{verticalAlign:"middle",marginRight:7}}/>Cadre · ID</span><strong>{profile.equipment?.frameId ?? "—"}</strong></div>
+          <div className="row"><span>Casque · ID</span><strong>{profile.equipment?.helmetId ?? "—"}</strong></div>
+          <div className="row"><span>Maillot · ID</span><strong>{profile.equipment?.jerseyId ?? "—"}</strong></div>
         </>}
+      </div>
+    </section>
+
+    <section className="content">
+      <div className="panel"><h2><Mountain size={18} style={{verticalAlign:"middle",marginRight:8}}/>Mondes disponibles</h2>
+        {!gameData?.worlds?.length?<div className="empty">Catalogue des mondes indisponible.</div>:gameData.worlds.map((w:any)=><div className="row" key={String(w.id)}><span>{w.name}</span><strong>{w.enabled===true?"Disponible":w.enabled===false?"Désactivé":"—"}{w.seasonPassRequired===true?" · Pass requis":""}</strong></div>)}
+      </div>
+      <div className="panel"><h2><Route size={18} style={{verticalAlign:"middle",marginRight:8}}/>Routes du jeu ({gameData?.routes?.length ?? 0})</h2>
+        {!gameData?.routes?.length?<div className="empty">Catalogue des routes indisponible.</div>:<div style={{maxHeight:360,overflowY:"auto"}}>{gameData.routes.map((r:any)=><div className="row" key={String(r.worldId)+"-"+String(r.id)}><span>{r.name}<small style={{display:"block",color:"#8294ad"}}>{r.worldName} · {r.km!=null?Number(r.km).toFixed(1)+" km":"distance inconnue"}{r.elevation!=null?" · "+r.elevation+" m D+":""}</small></span><strong>{r.availableForFreeRide===true?"Libre":r.availableForFreeRide===false?"Événement":"—"}</strong></div>)}</div>}
+        <p className="note">Le catalogue MyWhoosh indique les routes proposées, mais ne confirme pas lesquelles sont personnellement débloquées.</p>
+      </div>
+    </section>
+    <section className="content">
+      <div className="panel"><h2><Trophy size={18} style={{verticalAlign:"middle",marginRight:8}}/>Succès et défis</h2>
+        {!gameData?.achievements?.length?<div className="empty">Progression des succès indisponible.</div>:<>
+          <div className="row"><span>Succès terminés</span><strong>{gameData.achievements.filter((a:any)=>a.complete).length} / {gameData.achievements.length}</strong></div>
+          <div style={{maxHeight:300,overflowY:"auto"}}>{gameData.achievements.map((a:any)=><div className="row" key={a.id}><span>{a.id}<small style={{display:"block",color:"#8294ad"}}>{a.rewardCompleted?"Récompense récupérée":a.complete?"Terminé":"En cours"}</small></span><strong>{a.progress!=null?Math.round(Number(a.progress)*100)+"%":"—"}</strong></div>)}</div>
+        </>}
+      </div>
+      <div className="panel"><h2><Bike size={18} style={{verticalAlign:"middle",marginRight:8}}/>Équipements du personnage</h2>
+        {!profile?.equipment?<div className="empty">Équipements non disponibles.</div>:Object.entries({Cadre:profile.equipment.frameId,Vélo:profile.equipment.cycleId,Pneus:profile.equipment.tyreId,Casque:profile.equipment.helmetId,Maillot:profile.equipment.jerseyId,Gants:profile.equipment.glovesId,Chaussures:profile.equipment.shoesId,Lunettes:profile.equipment.glassesId,Chaussettes:profile.equipment.socksId,Masque:profile.equipment.maskId}).map(([label,value])=><div className="row" key={label}><span>{label}</span><strong>{value==null?"—":"ID "+value}</strong></div>)}
       </div>
     </section>
     <section className="panel"><h2><Route size={18} style={{verticalAlign:"middle",marginRight:8}}/>Historique des activités</h2>
