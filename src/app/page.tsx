@@ -139,6 +139,23 @@ export default function Home() {
     </section>
 
     <section className="content">
+      <div className="panel" style={{gridColumn:"1 / -1"}}>
+        <h2><Trophy size={18} style={{verticalAlign:"middle",marginRight:8}}/>Mes meilleurs temps par route</h2>
+        <p className="note">Comparaison des activités MyWhoosh avec le catalogue des routes. Une route est identifiée lorsqu'une activité contient un nom correspondant.</p>
+        {!gameData?.routeBests?.length?<div className="empty">{gameData?.routeHistoryError || "Historique des routes indisponible."}</div>:<>
+          <div className="row"><span>Activités analysées</span><strong>{gameData.activityHistoryCount ?? 0}</strong></div>
+          <div style={{maxHeight:520,overflowY:"auto"}}>
+            {gameData.routeBests.map((r:any)=><div className="row" key={String(r.worldId)+"-"+String(r.routeId)}>
+              <span>{r.routeName}<small style={{display:"block",color:"#8294ad"}}>{r.worldName} · {r.routeKm!=null?Number(r.routeKm).toFixed(1)+" km":""} · {r.ridesFound} sortie(s)</small></span>
+              <strong style={{textAlign:"right"}}>{r.completed && r.bestTimeSeconds ? durationLabel(r.bestTimeSeconds) : "—"}<small style={{display:"block",color:r.completed?"#6ee7b7":"#8294ad"}}>{r.completed?"Effectuée":"Non identifiée"}</small></strong>
+            </div>)}
+          </div>
+          {gameData.routeHistoryError&&<p className="note">Avertissement : {gameData.routeHistoryError}</p>}
+        </>}
+      </div>
+    </section>
+
+    <section className="content">
       <div className="panel"><h2><Mountain size={18} style={{verticalAlign:"middle",marginRight:8}}/>Mondes disponibles</h2>
         {!gameData?.worlds?.length?<div className="empty">Catalogue des mondes indisponible.</div>:gameData.worlds.map((w:any)=><div className="row" key={String(w.id)}><span>{w.name}</span><strong>{w.enabled===true?"Disponible":w.enabled===false?"Désactivé":"—"}{w.seasonPassRequired===true?" · Pass requis":""}</strong></div>)}
       </div>
