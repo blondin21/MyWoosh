@@ -81,3 +81,35 @@ export async function getActivities(session: MyWhooshSession) {
   if (!response.ok) throw new Error(data?.message || `Activities API failed (${response.status})`);
   return data;
 }
+
+
+const MAIN_API = process.env.MYWHOOSH_API_URL || "https://services.mywhoosh.com/http-service/v1";
+
+async function getMyWhooshJson(session: MyWhooshSession, path: string) {
+  const response = await fetch(`${MAIN_API}${path}`, {
+    method: "GET",
+    headers: {
+      "authorization": `Bearer ${session.accessToken}`,
+      "accept": "application/json",
+      "x-whoosh-id": session.whooshId
+    },
+    cache: "no-store"
+  });
+  const raw = await response.text();
+  let data: any;
+  try { data = JSON.parse(raw); } catch { data = { raw }; }
+  if (!response.ok) throw new Error(data?.message || `MyWhoosh ${path} failed (${response.status})`);
+  return data;
+}
+
+export async function getWorldRouteCatalog(session: MyWhooshSession) {
+  const [worlds, routes] = await Promise.all([
+    getMyWhooshJson(session, "/game/game-title-data"),
+    getMyWhooshJson(session, "/free-ride/routes")
+  ]);
+  return { worlds, routes };
+}
+
+export async function getPlayerAchievements(session: MyWhooshSession) {
+  return getMyWhooshJson(session, `/achievement-trophies/player-achievement?UserId=${encodeURIComponent(session.whooshId)}`);
+}
