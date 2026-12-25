@@ -1,26 +1,64 @@
 "use client";
-import { useEffect, useState } from "react";
-import { Activity, Bike, Gauge, Mountain, Trophy, LogOut, RefreshCw } from "lucide-react";
 
-type ActivityPayload = any;
+import { useEffect, useMemo, useState } from "react";
+import { Activity, Bike, Gauge, Mountain, Trophy, LogOut, RefreshCw, Clock3, Route, Zap } from "lucide-react";
+import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+
+type Row = Record<string, any>;
+const pick = (o: Row, keys: string[]) => {
+  for (const k of keys) if (o?.[k] !== undefined && o?.[k] !== null && o?.[k] !== "") return o[k];
+  return undefined;
+};
+const num = (v: any) => {
+  if (typeof v === "number") return v;
+  if (typeof v === "string") return Number(v.replace(",", ".").replace(/[^0-9.-]/g, "")) || 0;
+  return 0;
+};
+const dateOf = (a: Row) => pick(a, ["activityDate","activity_date","startDate","start_date","date","createdAt","created_at","startTime","start_time"]);
+const nameOf = (a: Row) => String(pick(a, ["name","activityName","activity_name","title","workoutName","type"]) ?? "Séance MyWhoosh");
+const distanceOf = (a: Row) => num(pick(a, ["distance","distanceMeters","distance_m","totalDistance","total_distance","distanceInMeters"])) / (pick(a, ["distance","distanceMeters","distance_m","totalDistance","total_distance","distanceInMeters"]) === undefined ? 1 : 1000);
+const durationOf = (a: Row) => num(pick(a, ["durationSeconds","duration_seconds","movingTime","moving_time","duration","elapsedTime","elapsed_time"]));
+function extractRows(payload: any): Row[] {
+  if (Array.isArray(payload)) return payload.filter(x => x && typeof x === "object");
+  if (!payload || typeof payload !== "object") return [];
+  for (const key of ["activities","data","items","results","activityList","activity_list"]) {
+    const value = payload[key];
+    if (Array.isArray(value)) return value.filter(x => x && typeof x === "object");
+    if (value && typeof value === "object") {
+      const nested = extractRows(value);
+      if (nested.length) return nested;
+    }
+  }
+  return [];
+}
+function durationLabel(seconds: number) {
+  if (!seconds) return "—";
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
+  return h ? `${h} h ${String(m).padStart(2,"0")}` : `${m} min`;
+}
+function dateLabel(value: any) {
+  if (!value) return "Date non fournie";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString("fr-FR", { day:"2-digit", month:"short", year:"numeric" });
+}
 export default function Home() {
   const [connected,setConnected] = useState(false);
   const [email,setEmail] = useState("");
   const [password,setPassword] = useState("");
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
-  const [activities,setActivities] = useState<ActivityPayload|null>(null);
-  const [username,setUsername] = useState("");
+  const [activities,setActivities] = useState<any>(null);
+  const [username,setUsername] = useState("Athlète");
+  const [rawOpen,setRawOpen] = useState(false);
 
   async function loadData() {
     setBusy(true); setError("");
     try {
-      const [a,p] = await Promise.all([fetch("/api/activities"),fetch("/api/profile")]);
+      const [a,p] = await Promise.all([fetch("/api/activities",{cache:"no-store"}),fetch("/api/profile",{cache:"no-store"})]);
       if (a.status===401 || p.status===401) { setConnected(false); return; }
       const aj = await a.json(); const pj = await p.json();
       if (!a.ok) throw new Error(aj.error || "Erreur activités");
-      setActivities(aj.data); setUsername(pj.username || "Athlète");
-      setConnected(true);
+      setActivities(aj.data); setUsername(pj.username || "Athlète"); setConnected(true);
     } catch(e) { setError(e instanceof Error ? e.message : "Erreur de chargement."); }
     finally { setBusy(false); }
   }
@@ -35,6 +73,10 @@ export default function Home() {
     finally { setBusy(false); }
   }
   async function logout() { await fetch("/api/auth/logout",{method:"POST"}); setConnected(false);setActivities(null); }
+  const rows = useMemo(()=>extractRows(activities),[activities]);
+  const totalKm = rows.reduce((s,a)=>s+distanceOf(a),0);
+  const totalSeconds = rows.reduce((s,a)=>s+durationOf(a),0);
+  const chart = [...rows].reverse().slice(-12).map((a,i)=>({name:dateLabel(dateOf(a)),km:Number(distanceOf(a).toFixed(1)),index:i}));
   if(!connected) return <main className="login">
     <div className="eyebrow">MYWHOOSH · PERFORMANCE HUB</div>
     <h1>Ton tableau de bord.</h1>
@@ -47,32 +89,35 @@ export default function Home() {
       <button className="btn" disabled={busy}>{busy?"Connexion…":"Se connecter à MyWhoosh"}</button>
     </form>
     {error&&<div className="error">{error}</div>}
-    <p className="note">Connexion via une interface serveur. Le mot de passe n'est pas conservé dans la base de données. Cette intégration utilise des endpoints non officiels susceptibles d'évoluer. Une validation de nouvel appareil peut être demandée par MyWhoosh.</p>
+    <p className="note">Connexion sécurisée côté serveur. Les identifiants ne sont pas enregistrés dans le tableau de bord. Cette intégration utilise des endpoints non officiels susceptibles d'évoluer.</p>
   </main>;
 
-  const raw = activities ? JSON.stringify(activities).toLowerCase() : "";
-  const count = Array.isArray(activities?.data) ? activities.data.length :
-    Array.isArray(activities?.activities) ? activities.activities.length : 0;
   return <main className="shell">
-    <header className="top"><div className="brand">MYWHOOSH<span>.</span> DASHBOARD</div><div className="actions"><span className="pill">● Connecté</span><button className="btn" onClick={loadData} title="Actualiser"><RefreshCw size={15}/></button><button className="btn" onClick={logout} title="Déconnexion"><LogOut size={15}/></button></div></header>
-    <div className="eyebrow">ESPACE ATHLÈTE</div><h1 className="title">Bonjour {username || "athlète"}.</h1><p className="sub">Tes données d'entraînement et ta progression, réunies au même endroit.</p>
+    <header className="top"><div className="brand">MYWHOOSH<span>.</span> DASHBOARD</div><div className="actions"><span className="pill">● Connecté</span><button className="btn" onClick={loadData} title="Actualiser" disabled={busy}><RefreshCw size={15}/></button><button className="btn" onClick={logout} title="Déconnexion"><LogOut size={15}/></button></div></header>
+    <div className="eyebrow">ESPACE ATHLÈTE</div><h1 className="title">Bonjour {username}.</h1><p className="sub">Ton activité MyWhoosh, ton volume et ta progression au même endroit.</p>
+    {error&&<p className="error">{error}</p>}
     <section className="grid">
-      <div className="metric"><small>Activités récupérées</small><strong>{count || "—"}</strong><em>Historique MyWhoosh</em></div>
-      <div className="metric"><small>Niveau</small><strong>—</strong><em>Profil à synchroniser</em></div>
-      <div className="metric"><small>Distance totale</small><strong>—</strong><em>En attente des données</em></div>
-      <div className="metric"><small>XP / crédits</small><strong>—</strong><em>Profil à synchroniser</em></div>
+      <div className="metric"><small>Activités récupérées</small><strong>{rows.length}</strong><em>Historique chargé</em></div>
+      <div className="metric"><small>Distance cumulée</small><strong>{totalKm.toLocaleString("fr-FR",{maximumFractionDigits:1})} <small>km</small></strong><em>Sur les activités reçues</em></div>
+      <div className="metric"><small>Temps total</small><strong>{durationLabel(totalSeconds)}</strong><em>Durée cumulée disponible</em></div>
+      <div className="metric"><small>Progression joueur</small><strong>À connecter</strong><em>Niveau · XP · crédits</em></div>
     </section>
     <section className="content">
-      <div className="panel"><h2><Activity size={18} style={{verticalAlign:"middle",marginRight:8}}/>Historique des activités</h2>
-        {busy?<div className="empty">Synchronisation en cours…</div>:activities?<><div className="empty">Les données brutes de l'API sont bien reçues. La structure exacte de la réponse MyWhoosh doit maintenant être associée aux champs de l'historique pour afficher les séances, puissances, fréquences cardiaques et courbes.</div><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:11,color:"#9fb3d1",maxHeight:190,overflow:"auto"}}>{JSON.stringify(activities,null,2).slice(0,5000)}</pre></>:<div className="empty">Aucune activité chargée.</div>}
+      <div className="panel"><h2><Activity size={18} style={{verticalAlign:"middle",marginRight:8}}/>Volume des dernières séances</h2>
+        {busy?<div className="empty">Synchronisation en cours…</div>:chart.length?<div style={{width:"100%",height:240}}><ResponsiveContainer><AreaChart data={chart}><defs><linearGradient id="kmFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#65a8ff" stopOpacity={0.35}/><stop offset="95%" stopColor="#65a8ff" stopOpacity={0.02}/></linearGradient></defs><CartesianGrid stroke="#26364d" strokeDasharray="3 3"/><XAxis dataKey="name" stroke="#8294ad" tick={{fontSize:10}}/><YAxis stroke="#8294ad" tick={{fontSize:10}}/><Tooltip contentStyle={{background:"#101d30",border:"1px solid #31445f",borderRadius:10}}/><Area type="monotone" dataKey="km" name="Distance (km)" stroke="#65a8ff" fill="url(#kmFill)" strokeWidth={2}/></AreaChart></ResponsiveContainer></div>:<div className="empty">{activities?"Connexion établie, mais le format reçu ne contient pas encore de liste d'activités reconnue. Le retour brut ci-dessous permettra d'adapter le connecteur.":"Aucune activité reçue."}</div>}
       </div>
-      <div className="panel"><h2><Trophy size={18} style={{verticalAlign:"middle",marginRight:8}}/>Progression du joueur</h2><div className="empty">Niveau, XP, monnaie virtuelle, mondes, routes et équipement seront alimentés par les endpoints de profil après validation de leur format réel.</div>
-        <div className="row"><span><Gauge size={15} style={{verticalAlign:"middle",marginRight:7}}/>Performances</span><span>À synchroniser</span></div>
-        <div className="row"><span><Mountain size={15} style={{verticalAlign:"middle",marginRight:7}}/>Mondes & circuits</span><span>À synchroniser</span></div>
-        <div className="row"><span><Bike size={15} style={{verticalAlign:"middle",marginRight:7}}/>Vélos & équipements</span><span>À synchroniser</span></div>
+      <div className="panel"><h2><Trophy size={18} style={{verticalAlign:"middle",marginRight:8}}/>Progression du joueur</h2>
+        <div className="empty">Le profil détaillé MyWhoosh (niveau, XP, monnaie virtuelle et déblocages) reste à raccorder à partir des réponses réelles du service.</div>
+        <div className="row"><span><Gauge size={15} style={{verticalAlign:"middle",marginRight:7}}/>Performances</span><span>Prochaine étape</span></div>
+        <div className="row"><span><Mountain size={15} style={{verticalAlign:"middle",marginRight:7}}/>Mondes & circuits</span><span>Prochaine étape</span></div>
+        <div className="row"><span><Bike size={15} style={{verticalAlign:"middle",marginRight:7}}/>Vélos & équipements</span><span>Prochaine étape</span></div>
       </div>
     </section>
-    {error&&<p className="error">{error}</p>}
-    <p className="note">Mode lecture seule. Les endpoints privés de MyWhoosh ne sont pas officiellement garantis. Vérifie les conditions d'utilisation avant de connecter ton compte.</p>
+    <section className="panel"><h2><Route size={18} style={{verticalAlign:"middle",marginRight:8}}/>Historique des activités</h2>
+      {!rows.length?<div className="empty">Aucune séance structurée n'est disponible pour l'instant.</div>:<div style={{overflowX:"auto"}}><table style={{width:"100%",borderCollapse:"collapse",fontSize:13}}><thead><tr>{["Date","Séance","Distance","Durée","Puissance moy.","FC moy."].map(h=><th key={h} style={{textAlign:"left",padding:"12px 9px",color:"#8294ad",borderBottom:"1px solid #26364d"}}>{h}</th>)}</tr></thead><tbody>{rows.map((a,i)=><tr key={String(pick(a,["id","activityId","activity_id","fileId"])??i)}>{<><td style={{padding:"12px 9px",borderBottom:"1px solid #1e2d42"}}>{dateLabel(dateOf(a))}</td><td style={{padding:"12px 9px",borderBottom:"1px solid #1e2d42"}}>{nameOf(a)}</td><td style={{padding:"12px 9px",borderBottom:"1px solid #1e2d42"}}>{distanceOf(a)?distanceOf(a).toFixed(1)+" km":"—"}</td><td style={{padding:"12px 9px",borderBottom:"1px solid #1e2d42"}}>{durationLabel(durationOf(a))}</td><td style={{padding:"12px 9px",borderBottom:"1px solid #1e2d42"}}>{pick(a,["avgPower","avg_power","averagePower","avg_power_w"])??"—"}</td><td style={{padding:"12px 9px",borderBottom:"1px solid #1e2d42"}}>{pick(a,["avgHeartRate","avg_heart_rate","avg_hr_bpm","averageHeartRate"])??"—"}</td></>}</tr>)}</tbody></table></div>}
+      <button className="btn" style={{marginTop:14}} onClick={()=>setRawOpen(v=>!v)}>{rawOpen?"Masquer":"Afficher"} les données API brutes</button>
+      {rawOpen&&<pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",fontSize:11,color:"#9fb3d1",maxHeight:280,overflow:"auto",marginTop:12}}>{JSON.stringify(activities,null,2).slice(0,16000)}</pre>}
+    </section>
+    <p className="note"><Clock3 size={13} style={{verticalAlign:"middle",marginRight:5}}/>Mode lecture seule. Les champs absents de la réponse MyWhoosh restent affichés comme indisponibles, sans données inventées.</p>
   </main>;
 }
