@@ -1,0 +1,56 @@
+import type { MyWhooshSession } from "./session";
+
+const LOGIN_URL = process.env.MYWHOOSH_LOGIN_URL || "https://services.mywhoosh.com/http-service/api/login";
+const ACTIVITIES_URL = process.env.MYWHOOSH_ACTIVITIES_URL || "https://service14.mywhoosh.com/v2/rider/profile/activities";
+
+/**
+ * Unofficial community-documented MyWhoosh API adapter.
+ * MyWhoosh does not advertise a public API; endpoints and payloads can change.
+ * Keep calls read-only except the authentication request.
+ */
+export async function loginMyWhoosh(email: string, password: string) {
+  const response = await fetch(LOGIN_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify({
+      Username: email,
+      Password: password,
+      Platform: process.env.MYWHOOSH_PLATFORM || "PC",
+      Action: 1001,
+      CorrelationId: crypto.randomUUID(),
+      DeviceId: crypto.randomUUID(),
+      Authorization: ""
+    })
+  });
+  const raw = await response.text();
+  let data: any;
+  try { data = JSON.parse(raw); } catch { data = { message: raw }; }
+  if (!response.ok) {
+    throw new Error(data?.message || `MyWhoosh login failed (${response.status})`);
+  }
+  const accessToken = data.AccessToken || data.accessToken || data.access_token;
+  const whooshId = data.WhooshId || data.whooshId || data.userId || data.UserId;
+  if (!accessToken || !whooshId) {
+    throw new Error("Réponse MyWhoosh inattendue. L'API a peut-être changé ou une validation de l'appareil est nécessaire.");
+  }
+  return { accessToken: String(accessToken), whooshId: String(whooshId), username: data.Username || email };
+}
+
+export async function getActivities(session: MyWhooshSession) {
+  const response = await fetch(ACTIVITIES_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "authorization": `Bearer ${session.accessToken}`,
+      "x-whoosh-id": session.whooshId
+    },
+    cache: "no-store",
+    body: JSON.stringify({ page: 1, sortDate: "DESC" })
+  });
+  const raw = await response.text();
+  let data: any;
+  try { data = JSON.parse(raw); } catch { data = { raw }; }
+  if (!response.ok) throw new Error(data?.message || `Activities API failed (${response.status})`);
+  return data;
+}
