@@ -65,21 +65,39 @@ export async function getPlayerData(session: MyWhooshSession) {
 }
 
 export async function getActivities(session: MyWhooshSession) {
-  const response = await fetch(ACTIVITIES_URL, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "authorization": `Bearer ${session.accessToken}`,
-      "x-whoosh-id": session.whooshId
-    },
-    cache: "no-store",
-    body: JSON.stringify({ page: 1, sortDate: "DESC" })
-  });
-  const raw = await response.text();
-  let data: any;
-  try { data = JSON.parse(raw); } catch { data = { raw }; }
-  if (!response.ok) throw new Error(data?.message || `Activities API failed (${response.status})`);
-  return data;
+  const fetchPage = async (page: number) => {
+    const response = await fetch(ACTIVITIES_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "authorization": `Bearer ${session.accessToken}`,
+        "x-whoosh-id": session.whooshId
+      },
+      cache: "no-store",
+      body: JSON.stringify({ page, sortDate: "DESC" })
+    });
+    const raw = await response.text();
+    let data: any;
+    try { data = JSON.parse(raw); } catch { data = { raw }; }
+    if (!response.ok) throw new Error(data?.message || `Activities API failed (${response.status})`);
+    if (data?.error === true) throw new Error(data?.message || "Lecture des activités refusée.");
+    return data;
+  };
+  const first = await fetchPage(1);
+  const firstData = first?.data ?? first;
+  const totalPages = Math.max(1, Math.min(100, Number(firstData?.totalPages ?? first?.totalPages ?? 1)));
+  const pages = await Promise.all(Array.from({ length: totalPages - 1 }, (_, i) => fetchPage(i + 2)));
+  const results = [
+    ...(Array.isArray(firstData?.results) ? firstData.results : []),
+    ...pages.flatMap((p: any) => {
+      const d = p?.data ?? p;
+      return Array.isArray(d?.results) ? d.results : [];
+    })
+  ];
+  return {
+    ...first,
+    data: { ...firstData, results, currentPage: 1, totalPages, totalCount: firstData?.totalCount ?? results.length, pagesFetched: totalPages }
+  };
 }
 
 
