@@ -43,17 +43,19 @@ export async function persistActivities(whooshId: string, payload: unknown) {
   for (const row of rows) {
     const rawId = first(row, ["id", "activityId", "activity_id", "fileId", "activityFileId"]);
     const activityKey = String(rawId ?? createHash("sha256").update(JSON.stringify(row)).digest("hex"));
-    const dateValue = first(row, ["activityDate", "activity_date", "startDate", "start_date", "date", "createdAt", "created_at", "startTime", "start_time"]);
-    const parsedDate = dateValue ? new Date(String(dateValue)) : null;
+    const dateValue = first(row, ["startDatetime", "startDateTime", "start_datetime", "startTime", "start_time", "activityDate", "activity_date", "startDate", "start_date", "date", "createdAt", "created_at"]);
+    const dateNumber = typeof dateValue === "number" || (typeof dateValue === "string" && /^\\d+(\\.\\d+)?$/.test(dateValue.trim())) ? Number(dateValue) : null;
+    const parsedDate = dateValue ? new Date(dateNumber !== null ? (Math.abs(dateNumber) < 1e12 ? dateNumber * 1000 : dateNumber) : String(dateValue)) : null;
     const validDate = parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate.toISOString() : null;
     const distanceRaw = numeric(first(row, ["distance", "distanceMeters", "distance_m", "totalDistance", "total_distance", "distanceInMeters"]));
-    const distanceKm = distanceRaw === null ? null : distanceRaw > 1000 ? distanceRaw / 1000 : distanceRaw;
+    const distanceField = ["distance", "distanceMeters", "distance_m", "totalDistance", "total_distance", "distanceInMeters"].find(key => row[key] !== undefined && row[key] !== null && row[key] !== "");
+    const distanceKm = distanceRaw === null ? null : (["distanceMeters", "distance_m", "distanceInMeters"].includes(distanceField ?? "") ? distanceRaw / 1000 : distanceRaw);
     await sql`INSERT INTO mywhoosh_activities
       (whoosh_id, activity_key, activity_date, activity_name, distance_km, duration_seconds, avg_power, avg_heart_rate, raw_data, synced_at)
       VALUES (${whooshId}, ${activityKey}, ${validDate}, ${String(first(row, ["name", "activityName", "activity_name", "title", "workoutName", "type"]) ?? "Séance MyWhoosh")},
-      ${distanceKm}, ${numeric(first(row, ["durationSeconds", "duration_seconds", "movingTime", "moving_time", "duration", "elapsedTime", "elapsed_time"]))},
-      ${numeric(first(row, ["avgPower", "avg_power", "averagePower", "avg_power_w"]))},
-      ${numeric(first(row, ["avgHeartRate", "avg_heart_rate", "avg_hr_bpm", "averageHeartRate"]))},
+      ${distanceKm}, ${(() => { const d = first(row, ["rideDuration", "durationSeconds", "duration_seconds", "movingTime", "moving_time", "duration", "elapsedTime", "elapsed_time"]); if (typeof d === "string" && d.includes(":")) { const [h="0",m="0",s="0"] = d.split(":"); return Number(h)*3600 + Number(m)*60 + Number(s); } return numeric(d); })()},
+      ${numeric(first(row, ["watt", "avgPower", "avg_power", "averagePower", "avg_power_w"]))},
+      ${numeric(first(row, ["heartrate", "avgHeartRate", "avg_heart_rate", "avg_hr_bpm", "averageHeartRate"]))},
       ${JSON.stringify(row)}::jsonb, now())
       ON CONFLICT (whoosh_id, activity_key) DO UPDATE SET
         activity_date=EXCLUDED.activity_date, activity_name=EXCLUDED.activity_name,
