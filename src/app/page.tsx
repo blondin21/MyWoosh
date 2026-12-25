@@ -167,8 +167,27 @@ export default function Home() {
     </section>
 
     <section className="content">
-      <div className="panel"><h2><Mountain size={18} style={{verticalAlign:"middle",marginRight:8}}/>Mondes disponibles</h2>
-        {!gameData?.worlds?.length?<div className="empty">Catalogue des mondes indisponible.</div>:gameData.worlds.map((w:any)=><div className="row" key={String(w.id)}><span>{w.name}</span><strong>{w.enabled===true?"Disponible":w.enabled===false?"Désactivé":"—"}{w.seasonPassRequired===true?" · Pass requis":""}</strong></div>)}
+      <div className="panel"><h2><Mountain size={18} style={{verticalAlign:"middle",marginRight:8}}/>Progression par monde</h2>
+        {!gameData?.worlds?.length?<div className="empty">Catalogue des mondes indisponible.</div>:gameData.worlds.map((w:any)=>{
+          const worldRoutes=(gameData?.routeBests||[]).filter((r:any)=>String(r.worldId)===String(w.id) || String(r.worldName||"").toLowerCase()===String(w.name||"").toLowerCase());
+          const completed=worldRoutes.filter((r:any)=>r.completed);
+          const total=worldRoutes.length;
+          const pct=total?Math.round(completed.length/total*100):0;
+          return <div key={String(w.id)} style={{padding:"12px 0",borderBottom:"1px solid #263449"}}>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,marginBottom:7}}>
+              <strong style={{fontSize:13}}>{w.name}</strong>
+              <strong style={{fontSize:13,fontVariantNumeric:"tabular-nums",color:pct===100?"#86efac":"#dbeafe"}}>{total?pct+"%":"—"}</strong>
+            </div>
+            <div style={{height:9,borderRadius:99,background:"#263449",overflow:"hidden"}}>
+              <div style={{height:"100%",width:pct+"%",borderRadius:99,background:"linear-gradient(90deg,#0ea5e9,#34d399)",transition:"width .3s"}}/>
+            </div>
+            <div style={{display:"flex",justifyContent:"space-between",gap:8,marginTop:6,fontSize:11,color:"#8da1ba"}}>
+              <span>{completed.length} / {total} routes effectuées</span>
+              <span>{w.seasonPassRequired===true?"Season Pass requis":w.enabled===false?"Indisponible":"Progression"}</span>
+            </div>
+          </div>;
+        })}
+        <p className="note" style={{marginTop:10}}>La jauge correspond à la part des routes du monde retrouvées dans ton historique d'activités. Les routes sans correspondance ne sont pas comptées comme effectuées.</p>
       </div>
       <div className="panel"><h2><Route size={18} style={{verticalAlign:"middle",marginRight:8}}/>Routes du jeu ({gameData?.routes?.length ?? 0})</h2>
         {!gameData?.routes?.length?<div className="empty">Catalogue des routes indisponible.</div>:<div style={{maxHeight:360,overflowY:"auto"}}>{gameData.routes.map((r:any)=><div className="row" key={String(r.worldId)+"-"+String(r.id)}><span>{r.name}<small style={{display:"block",color:"#8294ad"}}>{r.worldName} · {r.km!=null?Number(r.km).toFixed(1)+" km":"distance inconnue"}{r.elevation!=null?" · "+r.elevation+" m D+":""}</small></span><strong>{r.availableForFreeRide===true?"Libre":r.availableForFreeRide===false?"Événement":"—"}</strong></div>)}</div>}
