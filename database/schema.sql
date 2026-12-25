@@ -67,3 +67,21 @@ create table if not exists equipment (
   unlocked boolean,
   raw_payload jsonb
 );
+
+
+-- Idempotent activity snapshot table used by the dashboard sync route.
+CREATE TABLE IF NOT EXISTS mywhoosh_activities (
+  whoosh_id text NOT NULL,
+  activity_key text NOT NULL,
+  activity_date timestamptz NULL,
+  activity_name text NULL,
+  distance_km double precision NULL,
+  duration_seconds double precision NULL,
+  avg_power double precision NULL,
+  avg_heart_rate double precision NULL,
+  raw_data jsonb NOT NULL,
+  synced_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (whoosh_id, activity_key)
+);
+CREATE INDEX IF NOT EXISTS mywhoosh_activities_user_date_idx
+  ON mywhoosh_activities (whoosh_id, activity_date DESC);
