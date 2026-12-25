@@ -59,6 +59,7 @@ export default function Home() {
   const [error,setError] = useState("");
   const [busy,setBusy] = useState(false);
   const [activities,setActivities] = useState<any>(null);
+  const [profile,setProfile] = useState<any>(null);
   const [username,setUsername] = useState("Athlète");
   const [rawOpen,setRawOpen] = useState(false);
 
@@ -69,7 +70,7 @@ export default function Home() {
       if (a.status===401 || p.status===401) { setConnected(false); return; }
       const aj = await a.json(); const pj = await p.json();
       if (!a.ok) throw new Error(aj.error || "Erreur activités");
-      setActivities(aj.data); setUsername(pj.username || "Athlète"); setConnected(true);
+      setActivities(aj.data); setProfile(pj.profile || null); setUsername(pj.username || "Athlète"); if(pj.error) setError("Profil : "+pj.error); setConnected(true);
     } catch(e) { setError(e instanceof Error ? e.message : "Erreur de chargement."); }
     finally { setBusy(false); }
   }
@@ -83,7 +84,7 @@ export default function Home() {
     } catch(e) { setError(e instanceof Error?e.message:"Connexion impossible."); }
     finally { setBusy(false); }
   }
-  async function logout() { await fetch("/api/auth/logout",{method:"POST"}); setConnected(false);setActivities(null); }
+  async function logout() { await fetch("/api/auth/logout",{method:"POST"}); setConnected(false);setActivities(null);setProfile(null); }
   const rows = useMemo(()=>extractRows(activities),[activities]);
   const totalKm = rows.reduce((s,a)=>s+distanceOf(a),0);
   const totalSeconds = rows.reduce((s,a)=>s+durationOf(a),0);
@@ -111,17 +112,28 @@ export default function Home() {
       <div className="metric"><small>Activités récupérées</small><strong>{rows.length}</strong><em>Historique chargé</em></div>
       <div className="metric"><small>Distance cumulée</small><strong>{totalKm.toLocaleString("fr-FR",{maximumFractionDigits:1})} <small>km</small></strong><em>Sur les activités reçues</em></div>
       <div className="metric"><small>Temps total</small><strong>{durationLabel(totalSeconds)}</strong><em>Durée cumulée disponible</em></div>
-      <div className="metric"><small>Progression joueur</small><strong>À connecter</strong><em>Niveau · XP · crédits</em></div>
+      <div className="metric"><small>Progression joueur</small><strong>{profile?.level ?? "—"}</strong><em>{profile?.xp != null ? Number(profile.xp).toLocaleString("fr-FR")+" XP" : "Niveau joueur"}</em></div>
     </section>
     <section className="content">
       <div className="panel"><h2><Activity size={18} style={{verticalAlign:"middle",marginRight:8}}/>Volume des dernières séances</h2>
         {busy?<div className="empty">Synchronisation en cours…</div>:chart.length?<div style={{width:"100%",height:240}}><ResponsiveContainer><AreaChart data={chart}><defs><linearGradient id="kmFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#65a8ff" stopOpacity={0.35}/><stop offset="95%" stopColor="#65a8ff" stopOpacity={0.02}/></linearGradient></defs><CartesianGrid stroke="#26364d" strokeDasharray="3 3"/><XAxis dataKey="name" stroke="#8294ad" tick={{fontSize:10}}/><YAxis stroke="#8294ad" tick={{fontSize:10}}/><Tooltip contentStyle={{background:"#101d30",border:"1px solid #31445f",borderRadius:10}}/><Area type="monotone" dataKey="km" name="Distance (km)" stroke="#65a8ff" fill="url(#kmFill)" strokeWidth={2}/></AreaChart></ResponsiveContainer></div>:<div className="empty">{activities?"Connexion établie, mais le format reçu ne contient pas encore de liste d'activités reconnue. Le retour brut ci-dessous permettra d'adapter le connecteur.":"Aucune activité reçue."}</div>}
       </div>
       <div className="panel"><h2><Trophy size={18} style={{verticalAlign:"middle",marginRight:8}}/>Progression du joueur</h2>
-        <div className="empty">Le profil détaillé MyWhoosh (niveau, XP, monnaie virtuelle et déblocages) reste à raccorder à partir des réponses réelles du service.</div>
-        <div className="row"><span><Gauge size={15} style={{verticalAlign:"middle",marginRight:7}}/>Performances</span><span>Prochaine étape</span></div>
-        <div className="row"><span><Mountain size={15} style={{verticalAlign:"middle",marginRight:7}}/>Mondes & circuits</span><span>Prochaine étape</span></div>
-        <div className="row"><span><Bike size={15} style={{verticalAlign:"middle",marginRight:7}}/>Vélos & équipements</span><span>Prochaine étape</span></div>
+        {!profile?<div className="empty">Données de profil indisponibles pour le moment. Actualise la connexion MyWhoosh pour réessayer.</div>:<>
+          <div className="row"><span>Niveau</span><strong>{profile.level ?? "—"}</strong></div>
+          <div className="row"><span>Expérience</span><strong>{profile.xp != null ? Number(profile.xp).toLocaleString("fr-FR")+" XP" : "—"}</strong></div>
+          <div className="row"><span>Crédits</span><strong>{profile.coins != null ? Number(profile.coins).toLocaleString("fr-FR") : "—"}</strong></div>
+          <div className="row"><span>Gemmes</span><strong>{profile.gems != null ? Number(profile.gems).toLocaleString("fr-FR") : "—"}</strong></div>
+          <div className="row"><span><Gauge size={15} style={{verticalAlign:"middle",marginRight:7}}/>FTP configurée</span><strong>{profile.ftp != null ? profile.ftp+" W" : "—"}</strong></div>
+          <div className="row"><span>Puissance record · 5 s</span><strong>{profile.bestPower5s != null ? profile.bestPower5s+" W" : "—"}</strong></div>
+          <div className="row"><span>Puissance record · 1 min</span><strong>{profile.bestPower1m != null ? profile.bestPower1m+" W" : "—"}</strong></div>
+          <div className="row"><span>Puissance record · 5 min</span><strong>{profile.bestPower5m != null ? profile.bestPower5m+" W" : "—"}</strong></div>
+          <div className="row"><span>Puissance record · 20 min</span><strong>{profile.bestPower20m != null ? profile.bestPower20m+" W" : "—"}</strong></div>
+          <div className="row"><span><Mountain size={15} style={{verticalAlign:"middle",marginRight:7}}/>Dénivelé total</span><strong>{profile.totalElevation ?? "—"}</strong></div>
+          <div className="row"><span><Bike size={15} style={{verticalAlign:"middle",marginRight:7}}/>Cadre · ID</span><strong>{profile.equipment?.bike ?? "—"}</strong></div>
+          <div className="row"><span>Casque · ID</span><strong>{profile.equipment?.helmet ?? "—"}</strong></div>
+          <div className="row"><span>Maillot · ID</span><strong>{profile.equipment?.jersey ?? "—"}</strong></div>
+        </>}
       </div>
     </section>
     <section className="panel"><h2><Route size={18} style={{verticalAlign:"middle",marginRight:8}}/>Historique des activités</h2>
