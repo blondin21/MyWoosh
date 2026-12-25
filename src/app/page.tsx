@@ -14,7 +14,7 @@ const num = (v: any) => {
   if (typeof v === "string") return Number(v.replace(",", ".").replace(/[^0-9.-]/g, "")) || 0;
   return 0;
 };
-const dateOf = (a: Row) => pick(a, ["activityDate","activity_date","startDate","start_date","date","createdAt","created_at","startTime","start_time"]);
+const dateOf = (a: Row) => pick(a, ["startTime","start_time","startTimestamp","start_timestamp","activityDate","activity_date","startDate","start_date","date","createdAt","created_at","timestamp"]);
 const nameOf = (a: Row) => String(pick(a, ["name","activityName","activity_name","title","workoutName","type"]) ?? "Séance MyWhoosh");
 const distanceOf = (a: Row) => num(pick(a, ["distance","distanceMeters","distance_m","totalDistance","total_distance","distanceInMeters"])) / (pick(a, ["distance","distanceMeters","distance_m","totalDistance","total_distance","distanceInMeters"]) === undefined ? 1 : 1000);
 const durationOf = (a: Row) => num(pick(a, ["durationSeconds","duration_seconds","movingTime","moving_time","duration","elapsedTime","elapsed_time"]));
@@ -36,10 +36,21 @@ function durationLabel(seconds: number) {
   const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60);
   return h ? `${h} h ${String(m).padStart(2,"0")}` : `${m} min`;
 }
-function dateLabel(value: any) {
-  if (!value) return "Date non fournie";
+function parseActivityDate(value: any): Date | null {
+  if (value === undefined || value === null || value === "") return null;
+  if (typeof value === "number" || (typeof value === "string" && /^\\d+(\\.\\d+)?$/.test(value.trim()))) {
+    const n = Number(value);
+    const millis = Math.abs(n) < 1e12 ? n * 1000 : n;
+    const d = new Date(millis);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString("fr-FR", { day:"2-digit", month:"short", year:"numeric" });
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+function dateLabel(value: any) {
+  if (value === undefined || value === null || value === "") return "Date non fournie";
+  const d = parseActivityDate(value);
+  return d ? d.toLocaleDateString("fr-FR", { day:"2-digit", month:"short", year:"numeric", timeZone:"Europe/Paris" }) : String(value);
 }
 export default function Home() {
   const [connected,setConnected] = useState(false);
