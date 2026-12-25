@@ -131,3 +131,38 @@ export async function getWorldRouteCatalog(session: MyWhooshSession) {
 export async function getPlayerAchievements(session: MyWhooshSession) {
   return getMyWhooshJson(session, `/achievement-trophies/player-achievement?UserId=${encodeURIComponent(session.whooshId)}`);
 }
+
+const ACTIVITY_FILE_URL = process.env.MYWHOOSH_ACTIVITY_FILE_URL || "https://service14.mywhoosh.com/v2/rider/profile/download-activity-file";
+
+/** Request a short-lived download URL for one FIT file. */
+export async function getActivityFileDownload(session: MyWhooshSession, fileId: string) {
+  const response = await fetch(ACTIVITY_FILE_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "authorization": `Bearer ${session.accessToken}`,
+      "x-whoosh-id": session.whooshId
+    },
+    cache: "no-store",
+    body: JSON.stringify({ fileId })
+  });
+  const raw = await response.text();
+  let data: any;
+  try { data = JSON.parse(raw); } catch { data = { raw }; }
+  if (!response.ok || data?.error === true) {
+    throw new Error(data?.message || `Téléchargement FIT refusé (${response.status}).`);
+  }
+
+  // The service has returned presigned URLs in different response envelopes.
+  const candidates = [
+    data?.url, data?.downloadUrl, data?.download_url, data?.fileUrl, data?.file_url,
+    data?.data?.url, data?.data?.downloadUrl, data?.data?.download_url,
+    data?.data?.fileUrl, data?.data?.file_url, data?.data?.signedUrl,
+    data?.data?.presignedUrl
+  ];
+  const url = candidates.find((value) => typeof value === "string" && /^https:\/\//i.test(value));
+  if (!url) throw new Error("MyWhoosh n'a pas renvoyé de lien FIT exploitable. Réponse API non reconnue.");
+  const parsed = new URL(url);
+  if (!["https:", "http:"].includes(parsed.protocol)) throw new Error("Lien de téléchargement invalide.");
+  return String(url);
+}
