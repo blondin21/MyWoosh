@@ -144,7 +144,7 @@ export async function getActivityFileDownload(session: MyWhooshSession, fileId: 
       "x-whoosh-id": session.whooshId
     },
     cache: "no-store",
-    body: JSON.stringify({ fileId })
+    body: JSON.stringify({ key: session.whooshId, fileId })
   });
   const raw = await response.text();
   let data: any;
@@ -153,16 +153,21 @@ export async function getActivityFileDownload(session: MyWhooshSession, fileId: 
     throw new Error(data?.message || `Téléchargement FIT refusé (${response.status}).`);
   }
 
-  // The service has returned presigned URLs in different response envelopes.
-  const candidates = [
-    data?.url, data?.downloadUrl, data?.download_url, data?.fileUrl, data?.file_url,
-    data?.data?.url, data?.data?.downloadUrl, data?.data?.download_url,
-    data?.data?.fileUrl, data?.data?.file_url, data?.data?.signedUrl,
-    data?.data?.presignedUrl
-  ];
-  const url = candidates.find((value) => typeof value === "string" && /^https:\/\//i.test(value));
-  if (!url) throw new Error("MyWhoosh n'a pas renvoyé de lien FIT exploitable. Réponse API non reconnue.");
-  const parsed = new URL(url);
-  if (!["https:", "http:"].includes(parsed.protocol)) throw new Error("Lien de téléchargement invalide.");
-  return String(url);
+  // The documented community client confirms that the API returns the
+  // presigned URL as a string in the top-level "data" field.
+  const url = typeof data?.data === "string" ? data.data :
+    [data?.url, data?.downloadUrl, data?.download_url, data?.fileUrl, data?.file_url,
+     data?.data?.url, data?.data?.downloadUrl, data?.data?.download_url,
+     data?.data?.fileUrl, data?.data?.file_url, data?.data?.signedUrl,
+     data?.data?.presignedUrl].find((value) => typeof value === "string");
+  if (!url) {
+    const keys = data && typeof data === "object" ? Object.keys(data).join(", ") : typeof data;
+    throw new Error(`Réponse FIT MyWhoosh non reconnue (champs : ${keys || "aucun"}).`);
+  }
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { throw new Error("MyWhoosh a renvoyé une adresse FIT invalide."); }
+  if (parsed.protocol !== "https:" || !parsed.hostname || parsed.username || parsed.password) {
+    throw new Error("MyWhoosh a renvoyé une adresse FIT non sécurisée.");
+  }
+  return parsed.toString();
 }
