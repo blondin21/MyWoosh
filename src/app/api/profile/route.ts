@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { readSession } from "@/lib/session";
-import { getPlayerData, getWorldRouteCatalog, getPlayerAchievements } from "@/lib/mywhoosh";
+import { getPlayerData, getWorldRouteCatalog, getPlayerAchievements, getActivities } from "@/lib/mywhoosh";
 
 const obj = (v: any) => v && typeof v === "object" ? v : {};
 const first = (o: any, keys: string[]) => {
@@ -13,10 +13,11 @@ export async function GET() {
   const session = await readSession();
   if (!session) return NextResponse.json({ error: "Non connecté." }, { status: 401 });
   try {
-    const [raw, catalogResult, achievementsResult] = await Promise.allSettled([
+    const [raw, catalogResult, achievementsResult, activityResult] = await Promise.allSettled([
       getPlayerData(session),
       getWorldRouteCatalog(session),
-      getPlayerAchievements(session)
+      getPlayerAchievements(session),
+      getActivities(session)
     ]);
     if (raw.status === "rejected") throw raw.reason;
     const playerData = obj(raw.value?.PlayerDataStruct ?? raw.value?.playerDataStruct ?? raw.value?.data?.PlayerDataStruct ?? raw.value?.data);
@@ -58,6 +59,28 @@ export async function GET() {
         availableForEvents: r.bIsAvailableForEvents ?? r.isAvailableForEvents ?? null
       })));
     } else worldsError = catalogResult.reason instanceof Error ? catalogResult.reason.message : "Catalogue indisponible.";
+
+    let routeBests: any[] = [];
+    let activityHistoryCount = 0;
+    let routeHistoryError: string | null = null;
+    if (activityResult.status === "fulfilled" && catalogResult.status === "fulfilled") {
+      const payload = activityResult.value?.data ?? activityResult.value;
+      const activityRows = arr(payload?.results ?? payload?.data?.results);
+      activityHistoryCount = activityRows.length;
+      const routeGroups = arr(catalogResult.value.routes?.data ?? catalogResult.value.routes);
+      const normalize = (s: any) => String(s ?? "").normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+      const duration = (a: any) => { const v = a.rideDuration ?? a.duration ?? a.durationSeconds; if (typeof v === "string" && v.includes(":")) { const [h="0",m="0",sec="0"] = v.split(":"); return Number(h)*3600+Number(m)*60+Number(sec); } return Number(v)||0; };
+      routeBests = routeGroups.flatMap((w: any) => arr(w?.Routes ?? w?.routes).map((route: any) => {
+        const routeName = normalize(route.Name ?? route.name);
+        const matching = activityRows.filter((a: any) => {
+          const candidates = [a.routeName,a.RouteName,a.route_name,a.title,a.name].map(normalize).filter(Boolean);
+          return candidates.some((n: string) => n === routeName || n.includes(routeName));
+        }).map((a: any) => ({ activityId: a.id ?? a.activityId, date: a.startDatetime ?? a.date ?? a.createdAt, durationSeconds: duration(a), distanceKm: Number(a.distance ?? 0), title: a.title ?? a.name ?? route.Name }))
+          .filter((a: any) => a.durationSeconds > 0);
+        const best = matching.sort((a: any,b: any) => a.durationSeconds-b.durationSeconds)[0] ?? null;
+        return { routeId: route.Id ?? route.id, routeName: route.Name ?? route.name, worldId: w.WorldId ?? w.worldId, worldName: w.WorldName ?? w.worldName, routeKm: route.Km ?? route.km ?? null, ridesFound: matching.length, completed: matching.length > 0, bestTimeSeconds: best?.durationSeconds ?? null, bestDate: best?.date ?? null, bestActivityId: best?.activityId ?? null, bestActivityTitle: best?.title ?? null };
+      }));
+    } else routeHistoryError = activityResult.status === "rejected" ? (activityResult.reason instanceof Error ? activityResult.reason.message : "Historique indisponible.") : "Catalogue des routes indisponible.";
 
     let achievements: any[] = [];
     let achievementStats: any = null;
