@@ -37,6 +37,33 @@ export async function loginMyWhoosh(email: string, password: string) {
   return { accessToken: String(accessToken), whooshId: String(whooshId), username: data.Username || email };
 }
 
+
+const PLAYER_DATA_URL = process.env.MYWHOOSH_PLAYER_DATA_URL || "https://services.mywhoosh.com/http-service/v1/player/player-data";
+
+export async function getPlayerData(session: MyWhooshSession) {
+  const response = await fetch(PLAYER_DATA_URL, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "authorization": `Bearer ${session.accessToken}`
+    },
+    cache: "no-store",
+    body: JSON.stringify({
+      WhooshId: session.whooshId,
+      Action: 1052,
+      CorrelationId: crypto.randomUUID(),
+      DeviceId: crypto.randomUUID(),
+      Authorization: ""
+    })
+  });
+  const raw = await response.text();
+  let data: any;
+  try { data = JSON.parse(raw); } catch { data = { raw }; }
+  if (!response.ok) throw new Error(data?.message || `Player data API failed (${response.status})`);
+  if (data?.error === true) throw new Error(data?.message || "MyWhoosh a refusé la lecture du profil.");
+  return data;
+}
+
 export async function getActivities(session: MyWhooshSession) {
   const response = await fetch(ACTIVITIES_URL, {
     method: "POST",
