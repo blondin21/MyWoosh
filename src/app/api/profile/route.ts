@@ -132,6 +132,9 @@ export async function GET() {
         seasonal: w.bIsSeasonalContentAvailable ?? w.isSeasonalContentAvailable ?? null
       })),
       routes,
+      routeBests,
+      activityHistoryCount,
+      routeHistoryError,
       achievements,
       achievementStats,
       availability: { worldsError, achievementsError },
